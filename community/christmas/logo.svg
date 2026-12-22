@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>christmas</title>
+  <rect width="64" height="64" rx="14" fill="#103b32"/>
+  <path d="M32 10 18 30h6L12 47h40L40 30h6Z" fill="#98edb2"/>
+  <path d="M28 47h8v8h-8Z" fill="#ffe1a0"/>
+  <circle cx="32" cy="11" r="5" fill="#ff776c"/>
+</svg>
