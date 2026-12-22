@@ -6,6 +6,7 @@ import selectors
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import signal
 import subprocess
@@ -55,7 +56,8 @@ FINISH = {"type": "function", "function": {
         "summary": {"type": "string", "description": "Brief description of the change and any limitations."}},
         "required": ["command", "summary"], "additionalProperties": False}
 }}
-MODES = {"baseline": PROMPT, "focused": DIRECT, "adaptive": PROMPT, "candidate": CANDIDATE}
+MODES = {"baseline": PROMPT, "focused": DIRECT, "adaptive": PROMPT, "candidate": CANDIDATE,
+         "recovery": PROMPT}
 
 
 def command_for(name, args, mode):
@@ -131,7 +133,14 @@ class NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def validate_credential(key):
+    if key is not None and (not key or not key.isascii() or not key.isprintable()
+                            or any(c.isspace() for c in key) or len(key) > 4096):
+        raise ValueError("invalid credential format")
+
+
 def endpoint(base, key):
+    validate_credential(key)
     url = parse.urlsplit(base)
     if not url.hostname or url.username or url.password or url.query or url.fragment:
         raise ValueError("use a base URL without credentials, query or fragment")
@@ -209,12 +218,64 @@ def changes(before, after):
     return clip(", ".join(events), 600) if events else "no top-level file changes"
 
 
+# Run inside the target sandbox only. Keep paths and probe output out of model
+# messages and traces. A tree ID survives a clean status after a real commit.
+RECOVERY_PROBE = r"""set -eo pipefail
+if tree=$(git rev-parse --verify 'HEAD^{tree}' 2>/dev/null); then
+    printf 'git %s ' "$tree"
+    git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 -z \
+        --untracked-files=all --ignore-submodules=all -- . | head -c 8193 | cksum
+else
+    python3 -IS - <<'PY'
+import hashlib, os
+pending, files = [b'.'], []
+limit = 4096
+while pending:
+    with os.scandir(pending.pop()) as entries:
+        for entry in entries:
+            limit -= 1
+            if limit < 0:
+                raise SystemExit(1)
+            if entry.name in (b'.git', b'__pycache__', b'.pytest_cache', b'node_modules', b'.venv'):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                pending.append(entry.path)
+            elif entry.is_file(follow_symlinks=False):
+                s = entry.stat(follow_symlinks=False)
+                files.append((entry.path, s.st_size, s.st_mtime_ns, s.st_ino, s.st_mode))
+print('files', hashlib.sha256(repr(sorted(files)).encode()).hexdigest())
+PY
+fi"""
+
+
+def recovery_probe(execute, left):
+    """Missing tools, failed probes and incomplete snapshots mean unknown."""
+    try:
+        code, output = execute(RECOVERY_PROBE, min(2, left / 10))
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return None
+    if code or len(output) > 128:
+        return None
+    value = output.strip()
+    if re.fullmatch(r"files [0-9a-f]{64}", value):
+        return value
+    match = re.fullmatch(r"git (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-9]+ ([0-9]+)", value)
+    if match and int(match[1]) <= 8192:
+        return value
+    return None
+
+
+class AgentDeadline(TimeoutError):
+    """The local time limit elapsed between actions, with no request outstanding."""
+
+
 def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
-        context=32768, reply=2048, effort=None, mode="adaptive", workspace=None, checkpoint=None):
+        context=32768, reply=2048, effort=None, mode="adaptive", workspace=None, checkpoint=None, require_commit=False):
     if not task.strip() or turns < 1 or seconds <= 0 or reply < 1 or context <= reply + 512:
         raise ValueError("invalid task, limits or context window")
     candidate = mode == "candidate"
     adaptive = mode == "adaptive"
+    recovery = mode == "recovery"
     if adaptive:
         mode = "baseline"
     prompt = MODES[mode]
@@ -226,14 +287,17 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                {"role": "user", "content": task}]
     deadline = time.monotonic() + seconds
     totals = {"turns": 0, "calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "nudges": 0}
+    if recovery:
+        totals["probes"] = 0
     last_code = None
     previous = None
+    repeats = 0
     failures = 0
     truncated = False
     def remaining():
         left = deadline - time.monotonic()
         if left <= 0:
-            raise TimeoutError("agent time limit")
+            raise AgentDeadline("agent time limit")
         return left
 
     for _ in range(turns):
@@ -250,8 +314,11 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
         msg = choice["message"]
         usage = response.get("usage") or {}
         totals["turns"] += 1
+        turns_left = turns - totals["turns"]
         for field in ("prompt_tokens", "completion_tokens"):
             totals[field] += usage.get(field) or 0
+        if time.monotonic() >= deadline:
+            return dict(totals, status="time_limit", last_exit=last_code, answer="")
         content = msg.get("content") or ""
         calls = msg.get("tool_calls") or []
         if choice.get("finish_reason") == "length":
@@ -297,7 +364,12 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                     result = "Invalid write_file. Supply path (relative) and content (complete text) as strings."
             else:
                 before = snapshot(workspace) if watch else None
+                if recovery and not totals["probes"] and not totals["nudges"] and turns_left >= 3:
+                    initial = recovery_probe(execute, remaining())
+                    totals["probes"] += 1
                 last_code, result = execute(command, remaining())
+                if recovery:
+                    repeats = repeats + 1 if previous == (command, last_code) else 1
                 if candidate and fn.get("name") == "finish":
                     if last_code == 0:
                         verified = args["summary"]
@@ -318,7 +390,6 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                 previous = (command, last_code)
             failures = failures + 1 if last_code else 0
             if candidate and verified is None:
-                turns_left = turns - totals["turns"]
                 if 0 < turns_left <= 4 or 0 < deadline - time.monotonic() < 60:
                     result += f"\nRemaining: {turns_left} model turns and about {max(0,int(deadline-time.monotonic()))}s. Save and check the best result now."
                 elif failures == 3:
@@ -334,6 +405,31 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
             trace.save(checkpoint)
         if verified is not None:
             return dict(totals, status="finished", last_exit=0, answer=verified, check_passed=True)
+        if recovery and not totals["nudges"] and turns_left >= 2:
+            feedback = None
+            if failures >= 2 or (not calls and last_code not in (0, None)):
+                feedback = ("The last shell command failed. Inspect its output and exit semantics. "
+                            "Try a different approach if needed and run a focused check.")
+            elif not calls and last_code is None:
+                feedback = "No shell action yet. Inspect the relevant files, make the requested change and test it."
+            elif calls and repeats >= 3:
+                feedback = ("The same command keeps repeating. Use its output to test a different "
+                            "hypothesis or report the verified result.")
+            elif not calls and initial is not None:
+                left = deadline - time.monotonic()
+                current = recovery_probe(execute, left) if left > 0 else None
+                totals["probes"] += int(left > 0)
+                if (require_commit and current and initial.startswith("git ") and current.startswith("git ")
+                        and current.split()[1] == initial.split()[1] and current != initial):
+                    feedback = ("The Git tree at HEAD is unchanged, but local files changed. "
+                                "Inspect git status and commit the intended changes as requested.")
+                elif current == initial:
+                    feedback = ("No saved change detected. Inspect the actual files or git diff. "
+                                "If a change is needed, apply it now and run a focused check.")
+            if feedback:
+                history.append({"role": "user", "content": feedback + " If blocked, explain why."})
+                totals["nudges"] += 1
+                continue
         if candidate and not calls:
             if not totals["nudges"] and totals["turns"] < turns:
                 history.append({"role": "user", "content":
@@ -367,19 +463,21 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="christmas 0.2.0")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--version", action="version", version="christmas 0.3.0")
     parser.add_argument("task", help="task text, or - to read from stdin")
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--context", type=int, default=32768)
     parser.add_argument("--reply", type=int, default=2048)
     parser.add_argument("--effort")
-    parser.add_argument("--turns", type=int, default=30)
-    parser.add_argument("--seconds", type=float, default=600)
+    parser.add_argument("--turns", type=int, default=180)
+    parser.add_argument("--seconds", type=float, default=2700)
     parser.add_argument("--command-seconds", type=float, default=60)
     parser.add_argument("--trace", type=Path, required=True)
-    parser.add_argument("--mode", choices=MODES, default="adaptive")
+    parser.add_argument("--mode", choices=("recovery",), default="recovery")
+    parser.add_argument("--require-commit", action="store_true",
+                        help="Enable the recovery reminder for uncommitted repository changes.")
     parser.add_argument("--isolated", required=True, action="store_true",
                         help="confirm this is a disposable sandbox; this program executes arbitrary shell commands")
     args = parser.parse_args()
@@ -391,7 +489,7 @@ def main():
                  lambda cmd, left: shell(cmd, Path.cwd(), min(args.command_seconds, left)),
                  Trace(args.model, args.task), turns=args.turns, seconds=args.seconds,
                  context=args.context, reply=args.reply, effort=args.effort,
-                 mode=args.mode, workspace=Path.cwd(), checkpoint=args.trace)
+                 mode=args.mode, require_commit=args.require_commit, workspace=Path.cwd(), checkpoint=args.trace)
     print(json.dumps(result))
     return 0 if result["status"] == "finished" else 2
 

@@ -6,18 +6,19 @@
   "homepage": "https://github.com/milimithrandir/christmas-harness",
   "license": "MIT",
   "logo": "logo.svg",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "install": {
     "release": {
       "url": "https://github.com/milimithrandir/christmas-harness/releases/download/v<version>/christmas.pyz",
-      "sha256": "22f0ce0bcbb3af3c5acc1fd90d63e1a20c09dfafc1c47ec80eba5c1e2d844dce",
+      "sha256": "e3271e1e2e34445ca98df6c18d125331c37694e3f6f63689a82c51b720e76c34",
       "format": "binary",
       "binary": "christmas.pyz"
     },
     "system_packages": [
       "curl",
       "coreutils",
-      "bash"
+      "bash",
+      "git"
     ],
     "tools": [
       "uv"
@@ -29,7 +30,7 @@
   "version_command": "test \"$(<install>/venv/bin/python -I <install>/christmas.pyz --version)\" = \"christmas <version>\" && echo \"<version>\"",
   "wire_api": "openai-chat-reasoning-content",
   "key_env": "CHRISTMAS_API_KEY",
-  "run": "<install>/venv/bin/python -I <install>/christmas.pyz --isolated --mode adaptive --model \"<model>\" --base-url \"<base_url>\" --context <context_window> --reply <reply_room> --effort \"<effort>\" --trace <logs>/trajectory.json - < <task_file> > <logs>/christmas.stdout 2> <logs>/christmas.stderr",
+  "run": "<install>/venv/bin/python -I <install>/christmas.pyz --isolated --mode recovery --turns 180 --seconds 2700 --command-seconds 60 --model \"<model>\" --base-url \"<base_url>\" --context <context_window> --reply <reply_room> --effort \"<effort>\" --trace <logs>/trajectory.json - < <task_file> > <logs>/christmas.stdout 2> <logs>/christmas.stderr",
   "trajectory": "atif",
   "settings": {
     "context_window": {
@@ -71,11 +72,11 @@
     },
     "disabled": [],
     "tools": {
-      "default": "Fresh Bash commands, adding write_file if the agent retries in focused mode.",
+      "default": "Fresh Bash commands with bounded workspace probes for recovery.",
       "source": "christmas.py MODES, run, command_for"
     },
     "instructions": {
-      "files": "Built-in adaptive instructions and task from stdin.",
+      "files": "Built-in coding instructions, task from stdin and at most one recovery reminder.",
       "source": "christmas.py MODES, run"
     },
     "permissions": {
@@ -83,16 +84,17 @@
       "source": "christmas.py main, shell"
     },
     "loop": {
-      "limits": "Shipped limits of 30 turns, 600 seconds and 60 seconds per command.",
+      "limits": "180 model turns, 2700 seconds total and 60 seconds per command.",
       "source": "christmas.py main, run"
     }
   },
   "board": {
-    "command": "python -I christmas.pyz --isolated --mode adaptive --model <model> --effort <effort> --context <context_window> --reply <reply_room> - < <task_file>",
+    "command": "python -I christmas.pyz --isolated --mode recovery --turns 180 --seconds 2700 --command-seconds 60 --model <model> --effort <effort> --context <context_window> --reply <reply_room> - < <task_file>",
     "wire_api": "OpenAI Chat Completions through the meter with reasoning_content replay.",
-    "deviations": "Headless adaptive mode on Python 3.12. The meter supplies model and effort. Reply room is capped at one quarter of the context window. Native ATIF logs."
+    "deviations": "Headless recovery on Python 3.12 with 180 turns, 2700 seconds and 60 seconds per command. The meter supplies model and effort. Reply room is capped at one quarter of the context window. Native ATIF logs. The optional commit reminder is off."
   },
   "notes": [
-    "Development used public tasks including write-compressor and regex-log, with separate local checks. No official evaluation result is claimed."
+    "Development used public tasks from Terminal-Bench 2.1 and DeepSWE 1.1. No official result is claimed.",
+    "A single general recovery policy is used on every setup. The optional Git commit reminder is off."
   ]
 }
