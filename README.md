@@ -7,6 +7,14 @@ remaining budget.
 
 [Download v0.3.0](https://github.com/milimithrandir/christmas-harness/releases/tag/v0.3.0) · [Evaluation manifest](community/christmas/manifest.json) · [MIT license](LICENSE)
 
+## Development version
+
+The development build measures the full message history once per request.
+If it exceeds the context budget, the agent tracks the byte changes from
+clipping tool outputs and dropping old turns. The clipping order, message
+budget and tool pairing rules are unchanged. This reduces local CPU work on
+long histories. The evaluation manifest still installs the tagged v0.3.0 build.
+
 ## Changes in v0.3.0
 
 This release replaces adaptive mode with recovery mode. Scripts that pass
@@ -26,7 +34,7 @@ python3 -B build.py
 python3 -I dist/christmas.pyz --version
 ```
 
-The expected SHA-256 of the resulting archive is
+When building from the v0.3.0 tag, the expected archive SHA-256 is
 `e3271e1e2e34445ca98df6c18d125331c37694e3f6f63689a82c51b720e76c34`.
 
 ## Run in a disposable sandbox

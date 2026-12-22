@@ -162,27 +162,42 @@ def endpoint(base, key):
     return complete
 
 
+def _json_bytes(value):
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
 def compact(messages, capacity):
-    """Preserve system/task and complete tool pairs. Never split a tool-call group."""
+    """Keep the original clipping order and discard only whole old turns."""
     current = list(messages)
-    def size():
-        return len(json.dumps(current, ensure_ascii=False).encode())
-    if size() <= capacity:
+    size = _json_bytes(current)
+    if size <= capacity:
         return current
+
+    # Only the content value changes. Count its JSON escapes and UTF-8 bytes.
     for i, msg in enumerate(current):
         if msg["role"] == "tool" and len(msg["content"]) > 500:
-            current[i] = dict(msg, content=clip(msg["content"], 500))
-            if size() <= capacity:
+            text = msg["content"]
+            clipped = clip(text, 500)
+            current[i] = dict(msg, content=clipped)
+            size += _json_bytes(clipped) - _json_bytes(text)
+            if size <= capacity:
                 return current
-    while size() > capacity and len(current) > 3:
-        stop = 3
+
+    # [ ... ] costs exactly as much as the extra ", " separator between a
+    # nonempty group and its retained neighbors. Measure each removed group
+    # once, and move the surviving list tail only once.
+    start = 2
+    while size > capacity and start + 1 < len(current):
+        stop = start + 1
         while stop < len(current) and current[stop]["role"] == "tool":
             stop += 1
         if stop == len(current):
             break
-        del current[2:stop]
-    if size() > capacity:
+        size -= _json_bytes(current[start:stop])
+        start = stop
+    if size > capacity:
         raise ValueError("task or latest turn exceeds context budget")
+    del current[2:start]
     return current
 
 
@@ -464,7 +479,7 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--version", action="version", version="christmas 0.3.0")
+    parser.add_argument("--version", action="version", version="christmas 0.3.1.dev0")
     parser.add_argument("task", help="task text, or - to read from stdin")
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", required=True)
