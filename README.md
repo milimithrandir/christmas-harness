@@ -6,9 +6,11 @@ A headless coding agent with one tool, Bash. It runs in a disposable Linux sandb
 
 [Download v0.3.0](https://github.com/milimithrandir/christmas-harness/releases/tag/v0.3.0) · [Run safely](docs/usage.md#run-in-a-disposable-sandbox) · [Evaluation manifest](community/christmas/manifest.json) · [MIT](LICENSE)
 
-[![Unofficial DeepSWE ranks among 26 harnesses. Three shared tasks, 26th, 26th, 8th, 6th. Eight tasks, 6th, 8th, 8th.](docs/rank.svg)](docs/results.md)
+[![Unofficial DeepSWE ranks among 26 harnesses. Three shared tasks, 26th, 26th, 8th, 6th. Eight tasks, 6th, 8th, 8th, 15th.](docs/rank.svg)](docs/results.md)
 
 These are **private experiments** against 25 published harnesses. The two panels use different task sets. [See the runs and scoring method →](docs/results.md)
+
+**Latest run** · Three workers finished eight tasks in 67½ minutes for $0.56. Three passed. All five failures submitted patches before the turn limit.
 
 **Next target** · 18/24 solves within $2.50 at reference prices. The eight-task baseline solved 12/24 for $2.05.
 

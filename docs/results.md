@@ -28,10 +28,15 @@ The larger comparison added Bandit incremental caching, Happy DOM intersection o
 | Full context, 180 turns | 12/24 | $0.08534 | 86.00 | 6 |
 | Reset before continuing | 4/8 | $0.08997 | 86.00 | 8 |
 | Continue uninterrupted | 4/8 | $0.09808 | 83.70 | 8 |
+| Same policy, three workers | 3/8 | $0.07621 | 72.00 | 15 |
 
 Full context solved 4/8 in each of three rounds. Nine of the twelve failures submitted incorrect patches. Three ended without a committed change. The private configuration required commits. The [v0.3.0 manifest](../community/christmas/manifest.json) leaves that reminder off.
 
 In two separate experiments we allowed unfinished work to continue for up to 320 turns. Resetting context rescued zero tasks, holding at 4/8. Keeping context rescued one, moving its own run from 3/8 to 4/8. Only one task qualified for extra time in each experiment. Neither variant beat the repeated baseline on solve rate.
+
+The three-worker repeat finished in 67.54 minutes, compared with 171.34 minutes for the serial run. All three workers were busy together for 50.35 minutes. Different call counts and response times also affect the comparison. In the repeat, all eight tasks submitted changes by turn 177. None needed extra turns. Five submitted changes failed verification.
+
+Across both uninterrupted runs, Christmas solved 7/16 at a reference cost of $1.3943 and ranked 10th on this sample. The matched 180-turn checkpoints solved 6/16. One Scriggo submission accounts for the entire gain. These pooled figures reuse the last two rows.
 
 ## Scoring and limits
 

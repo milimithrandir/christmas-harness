@@ -1,32 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="450" viewBox="0 0 1000 450" role="img" aria-labelledby="title description">
 <title id="title">Christmas project activity and costs</title>
-<desc id="description">26h 34m elapsed. 625,990,468 Astra tokens including 612,320,861 cached. 15 completed DeepSWE batches, 82 graded attempts. $12.58 verified inference and $20.00 prepaid hosting credit. Official evaluation $0.00.</desc>
+<desc id="description">30h 00m elapsed. 719,630,396 Astra tokens including 703,771,443 cached. 16 completed DeepSWE batches, 90 graded attempts. $13.48 verified inference and $20.00 prepaid hosting credit. Official evaluation $0.00.</desc>
 <rect width="1000" height="450" rx="22" fill="#0c2022"/>
 <g font-family="Arial, Helvetica, sans-serif">
-<text x="35" y="51" text-anchor="start" font-weight="700" font-size="32" fill="#f1f8f6">26h 34m elapsed</text>
-<text x="964" y="49" text-anchor="end" font-weight="400" font-size="20" fill="#bad1d1">Dec 23, 2026 · 08:53 UTC</text>
+<text x="35" y="51" text-anchor="start" font-weight="700" font-size="32" fill="#f1f8f6">30h 00m elapsed</text>
+<text x="964" y="49" text-anchor="end" font-weight="400" font-size="20" fill="#bad1d1">Dec 23, 2026 · 12:19 UTC</text>
 <path d="M35 75L965 75" stroke="#345053"/>
 <path d="M500 99L500 304" stroke="#345053"/>
-<text x="35" y="124" text-anchor="start" font-weight="700" font-size="30" fill="#59e3b2">626.0M Astra tokens</text>
-<text x="35" y="156" text-anchor="start" font-weight="400" font-size="20" fill="#bad1d1">612.3M cached input · 98 threads</text>
+<text x="35" y="124" text-anchor="start" font-weight="700" font-size="30" fill="#59e3b2">719.6M Astra tokens</text>
+<text x="35" y="156" text-anchor="start" font-weight="400" font-size="20" fill="#bad1d1">703.8M cached input · 128 threads</text>
 <path d="M35 276L463 276" stroke="#345053"/>
-<polygon points="35.00,276.00 51.10,274.51 67.21,269.69 83.31,259.85 99.42,256.50 115.52,254.32 131.62,251.13 147.73,249.21 163.83,246.29 179.94,245.02 196.04,244.17 212.14,244.17 228.25,240.64 244.35,233.47 260.46,224.09 276.56,217.56 292.66,214.33 308.77,210.36 324.87,209.29 340.98,207.83 357.08,204.28 373.18,203.20 389.29,202.03 405.39,197.50 421.50,197.36 437.60,189.91 453.70,185.07 463.00,182.00 463,276" fill="#59e3b2" opacity=".085"/>
-<polyline points="35.00,276.00 51.10,274.51 67.21,269.69 83.31,259.85 99.42,256.50 115.52,254.32 131.62,251.13 147.73,249.21 163.83,246.29 179.94,245.02 196.04,244.17 212.14,244.17 228.25,240.64 244.35,233.47 260.46,224.09 276.56,217.56 292.66,214.33 308.77,210.36 324.87,209.29 340.98,207.83 357.08,204.28 373.18,203.20 389.29,202.03 405.39,197.50 421.50,197.36 437.60,189.91 453.70,185.07 463.00,182.00" fill="none" stroke="#59e3b2" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="35.00,276.00 49.26,274.70 63.52,270.51 77.78,261.95 92.05,259.03 106.31,257.14 120.57,254.37 134.83,252.70 149.09,250.16 163.35,249.05 177.62,248.31 191.88,248.31 206.14,245.24 220.40,239.01 234.66,230.85 248.92,225.17 263.19,222.36 277.45,218.90 291.71,217.97 305.97,216.70 320.23,213.61 334.49,212.67 348.76,211.65 363.02,207.72 377.28,207.60 391.54,201.12 405.80,196.90 420.06,188.79 434.33,186.93 448.59,183.21 462.85,182.00 463.00,182.00 463,276" fill="#59e3b2" opacity=".085"/>
+<polyline points="35.00,276.00 49.26,274.70 63.52,270.51 77.78,261.95 92.05,259.03 106.31,257.14 120.57,254.37 134.83,252.70 149.09,250.16 163.35,249.05 177.62,248.31 191.88,248.31 206.14,245.24 220.40,239.01 234.66,230.85 248.92,225.17 263.19,222.36 277.45,218.90 291.71,217.97 305.97,216.70 320.23,213.61 334.49,212.67 348.76,211.65 363.02,207.72 377.28,207.60 391.54,201.12 405.80,196.90 420.06,188.79 434.33,186.93 448.59,183.21 462.85,182.00 463.00,182.00" fill="none" stroke="#59e3b2" stroke-width="4" stroke-linejoin="round"/>
 <circle cx="463" cy="182" r="6" fill="#59e3b2"/>
 <text x="35" y="303" text-anchor="start" font-weight="400" font-size="17" fill="#bad1d1">Start</text>
-<text x="249" y="303" text-anchor="middle" font-weight="400" font-size="17" fill="#bad1d1">13.3h</text>
-<text x="463" y="303" text-anchor="end" font-weight="400" font-size="17" fill="#bad1d1">26.6h</text>
-<text x="535" y="124" text-anchor="start" font-weight="700" font-size="30" fill="#ffcf79">15 DeepSWE iterations</text>
-<text x="535" y="156" text-anchor="start" font-weight="400" font-size="20" fill="#bad1d1">82 graded attempts · 10,920 calls</text>
+<text x="249" y="303" text-anchor="middle" font-weight="400" font-size="17" fill="#bad1d1">15.0h</text>
+<text x="463" y="303" text-anchor="end" font-weight="400" font-size="17" fill="#bad1d1">30.0h</text>
+<text x="535" y="124" text-anchor="start" font-weight="700" font-size="30" fill="#ffcf79">16 DeepSWE iterations</text>
+<text x="535" y="156" text-anchor="start" font-weight="400" font-size="20" fill="#bad1d1">90 graded attempts · 11,861 calls</text>
 <path d="M535 276L963 276" stroke="#345053"/>
-<polygon points="535.00,276.00 587.29,276.00 587.29,269.73 601.18,269.73 601.18,263.47 614.90,263.47 614.90,257.20 622.07,257.20 622.07,250.93 659.49,250.93 659.49,244.67 667.03,244.67 667.03,238.40 693.86,238.40 693.86,232.13 715.03,232.13 715.03,225.87 718.93,225.87 718.93,219.60 744.26,219.60 744.26,213.33 801.24,213.33 801.24,207.07 842.61,207.07 842.61,200.80 893.30,200.80 893.30,194.53 951.11,194.53 951.11,188.27 963.00,188.27 963.00,182.00 963.00,182.00 963,276" fill="#ffcf79" opacity=".085"/>
-<polyline points="535.00,276.00 587.29,276.00 587.29,269.73 601.18,269.73 601.18,263.47 614.90,263.47 614.90,257.20 622.07,257.20 622.07,250.93 659.49,250.93 659.49,244.67 667.03,244.67 667.03,238.40 693.86,238.40 693.86,232.13 715.03,232.13 715.03,225.87 718.93,225.87 718.93,219.60 744.26,219.60 744.26,213.33 801.24,213.33 801.24,207.07 842.61,207.07 842.61,200.80 893.30,200.80 893.30,194.53 951.11,194.53 951.11,188.27 963.00,188.27 963.00,182.00 963.00,182.00" fill="none" stroke="#ffcf79" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="535.00,276.00 581.31,276.00 581.31,270.12 593.61,270.12 593.61,264.25 605.76,264.25 605.76,258.38 612.11,258.38 612.11,252.50 645.25,252.50 645.25,246.62 651.93,246.62 651.93,240.75 675.68,240.75 675.68,234.88 694.43,234.88 694.43,229.00 697.89,229.00 697.89,223.12 720.32,223.12 720.32,217.25 770.78,217.25 770.78,211.38 807.42,211.38 807.42,205.50 852.31,205.50 852.31,199.62 903.51,199.62 903.51,193.75 914.03,193.75 914.03,187.88 963.00,187.88 963.00,182.00 963.00,182.00 963,276" fill="#ffcf79" opacity=".085"/>
+<polyline points="535.00,276.00 581.31,276.00 581.31,270.12 593.61,270.12 593.61,264.25 605.76,264.25 605.76,258.38 612.11,258.38 612.11,252.50 645.25,252.50 645.25,246.62 651.93,246.62 651.93,240.75 675.68,240.75 675.68,234.88 694.43,234.88 694.43,229.00 697.89,229.00 697.89,223.12 720.32,223.12 720.32,217.25 770.78,217.25 770.78,211.38 807.42,211.38 807.42,205.50 852.31,205.50 852.31,199.62 903.51,199.62 903.51,193.75 914.03,193.75 914.03,187.88 963.00,187.88 963.00,182.00 963.00,182.00" fill="none" stroke="#ffcf79" stroke-width="4" stroke-linejoin="round"/>
 <circle cx="963" cy="182" r="6" fill="#ffcf79"/>
 <text x="535" y="303" text-anchor="start" font-weight="400" font-size="17" fill="#bad1d1">Start</text>
-<text x="749" y="303" text-anchor="middle" font-weight="400" font-size="17" fill="#bad1d1">13.3h</text>
-<text x="963" y="303" text-anchor="end" font-weight="400" font-size="17" fill="#bad1d1">26.6h</text>
+<text x="749" y="303" text-anchor="middle" font-weight="400" font-size="17" fill="#bad1d1">15.0h</text>
+<text x="963" y="303" text-anchor="end" font-weight="400" font-size="17" fill="#bad1d1">30.0h</text>
 <path d="M35 329L965 329" stroke="#345053"/>
-<text x="35" y="382" text-anchor="start" font-weight="700" font-size="33" fill="#f1f8f6">$12.58</text>
+<text x="35" y="382" text-anchor="start" font-weight="700" font-size="33" fill="#f1f8f6">$13.48</text>
 <text x="35" y="416" text-anchor="start" font-weight="400" font-size="21" fill="#bad1d1">OpenRouter verified</text>
 <text x="365" y="382" text-anchor="start" font-weight="700" font-size="33" fill="#f1f8f6">$20.00</text>
 <text x="365" y="416" text-anchor="start" font-weight="400" font-size="21" fill="#bad1d1">Hosting credit bought</text>
