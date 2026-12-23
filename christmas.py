@@ -326,7 +326,8 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
             body["reasoning_effort"] = effort
         response = complete(body, remaining())
         choice = response["choices"][0]
-        msg = choice["message"]
+        recovery_length = recovery and choice.get("finish_reason") == "length"
+        msg = None if recovery_length else choice["message"]
         usage = response.get("usage") or {}
         totals["turns"] += 1
         turns_left = turns - totals["turns"]
@@ -334,6 +335,16 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
             totals[field] += usage.get(field) or 0
         if time.monotonic() >= deadline:
             return dict(totals, status="time_limit", last_exit=last_code, answer="")
+        if recovery_length:
+            trace.step("[Reply truncated before execution]", [], usage)
+            if checkpoint is not None:
+                trace.save(checkpoint)
+            if truncated or not turns_left:
+                return dict(totals, status="truncated", last_exit=last_code, answer="")
+            truncated = True
+            history.append({"role": "user", "content":
+                "Reply truncated. No action was taken. Please take a smaller step."})
+            continue
         content = msg.get("content") or ""
         calls = msg.get("tool_calls") or []
         if choice.get("finish_reason") == "length":
@@ -479,7 +490,7 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--version", action="version", version="christmas 0.3.1.dev0")
+    parser.add_argument("--version", action="version", version="christmas 0.3.1.dev1")
     parser.add_argument("task", help="task text, or - to read from stdin")
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", required=True)

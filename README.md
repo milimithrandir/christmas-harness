@@ -9,6 +9,15 @@ remaining budget.
 
 ## Development version
 
+If the model reports that a reply hit its output limit, Christmas skips
+the entire tool batch and records the usage with a truncation notice in
+the trace. On the first occurrence it asks for a smaller step if a turn
+remains. This can spend another model call within the existing time and
+turn limits. A second truncation or one on the final turn ends the run
+with status `truncated` and exit code 2. This applies to explicit
+`finish_reason: length` responses received before the deadline. Transport
+errors do not trigger this recovery.
+
 The development build measures the full message history once per request.
 If it exceeds the context budget, the agent tracks the byte changes from
 clipping tool outputs and dropping old turns. The clipping order, message
