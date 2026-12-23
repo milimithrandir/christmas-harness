@@ -193,12 +193,12 @@ def recovery_probe(execute, left):
 
 def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
         context=32768, reply=2048, effort=None, mode="recovery", checkpoint=None,
-        require_commit=False, verify=False, edit=False, services=False):
+        require_commit=False, verify=False, edit=False, services=False, callers=False):
     if mode != "recovery":
         raise ValueError("only recovery mode is supported")
     if not task.strip() or turns < 1 or seconds <= 0 or reply < 1 or context <= reply + 512:
         raise ValueError("invalid task, limits or context window")
-    actions = Actions(verify=verify, edit=edit, services=services)
+    actions = Actions(verify=verify, edit=edit, services=services, callers=callers)
     prompt = PROMPT + actions.guidance
     initial = None
     history = [{"role": "system", "content": prompt},
@@ -290,7 +290,7 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                 last_code, result = execute(command, left)
                 if fn.get("name") == "start_service" and last_code == 0:
                     service_started = True
-                if fn.get("name") == "check":
+                if fn.get("name") in ("check", "rerun_check"):
                     result = actions.observe(command, last_code, result)
                 repeats = repeats + 1 if previous == (command, last_code) else 1
                 previous = (command, last_code)
@@ -339,7 +339,7 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--version", action="version", version="christmas 0.4.0.dev1")
+    parser.add_argument("--version", action="version", version="christmas 0.4.0.dev2")
     parser.add_argument("task", help="task text, or - to read from stdin")
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", required=True)
@@ -354,6 +354,7 @@ def main():
     parser.add_argument("--require-commit", action="store_true",
                         help="Enable the recovery reminder for uncommitted repository changes.")
     parser.add_argument("--verify", action="store_true", help="Offer repeatable behavioral checks with pipefail.")
+    parser.add_argument("--callers", action="store_true", help="Find likely call sites and tests for a symbol.")
     parser.add_argument("--edit", action="store_true", help="Offer exact replacements with changed text feedback.")
     parser.add_argument("--services", action="store_true", help="Allow persistent services until sandbox teardown.")
     parser.add_argument("--isolated", required=True, action="store_true",
@@ -368,7 +369,7 @@ def main():
                  Trace(args.model, args.task), turns=args.turns, seconds=args.seconds,
                  context=args.context, reply=args.reply, effort=args.effort,
                  mode=args.mode, require_commit=args.require_commit, checkpoint=args.trace,
-                 verify=args.verify, edit=args.edit, services=args.services)
+                 verify=args.verify, edit=args.edit, services=args.services, callers=args.callers)
     print(json.dumps(result))
     return 0 if result["status"] == "finished" else 2
 

@@ -76,7 +76,9 @@ class ActionTest(unittest.TestCase):
         self.play([response("false | cat"), call("check", command="false | cat"),
                    call("check", command="true"), response(text="ok")], verify=True)
         obs = [s["observation"]["results"][0]["content"] for s in self.steps[:-1]]
-        self.assertEqual(obs, ["exit=0\n", "exit=1\n", "exit=0\n"])
+        self.assertEqual([obs[0], obs[2]], ["exit=0\n", "exit=0\n"])
+        self.assertTrue(obs[1].startswith("exit=1\n"))
+        self.assertIn("Failed check ID 1", obs[1])
 
     def test_disabled_tools_and_bad_arguments_never_execute(self):
         for tool in (call("edit", path="a", old="a", new="b"), call("check", command="echo bad"),
@@ -94,6 +96,29 @@ class ActionTest(unittest.TestCase):
         self.play([call("edit", path="target", old="aa", new="Z"), response(text="stop")], edit=True)
         self.assertIn("overlapping", self.payloads[1]["messages"][-1]["content"])
         self.assertEqual(f.read_text(), "aaa")
+
+    def test_only_the_current_failed_check_can_be_replayed(self):
+        actions = Actions(verify=True)
+        for args in ({"id": 0}, {"id": 1}, {}):
+            with self.assertRaises(ValueError):
+                actions.command("rerun_check", args)
+        first = actions.command("check", {"command": "false"})
+        actions.observe(first, 1, "")
+        for args in ({"id": True}, {"id": "1"}, {"id": 1, "command": "anything"}):
+            with self.assertRaises(ValueError):
+                actions.command("rerun_check", args)
+        self.assertEqual(first, actions.command("rerun_check", {"id": 1}))
+        second = actions.command("check", {"command": "test -e saved"})
+        actions.observe(second, 1, "")
+        with self.assertRaises(ValueError):
+            actions.command("rerun_check", {"id": 1})
+        self.assertEqual(second, actions.command("rerun_check", {"id": 2}))
+        actions.observe(second, 0, "")
+        with self.assertRaises(ValueError):
+            actions.command("rerun_check", {"id": 3})
+        for name, args in (("rerun_check", {"id": 1}), ("callers", {"symbol": "run"})):
+            with self.assertRaises(ValueError):
+                Actions().command(name, args)
 
     def test_service_immediate_exit_is_not_success(self):
         command = Actions(services=True).command("start_service", {"argv": ["true"]})

@@ -1,6 +1,7 @@
 """Small opt-in tools. All model-directed work runs inside the existing executor."""
 import shlex
 
+import callers as references
 import exact
 
 
@@ -14,6 +15,11 @@ def _command_tool(name, description):
 SHELL = _command_tool("shell", "Run a bash command in the workspace. Returns exit status and combined output.")
 CHECK = _command_tool("check", "Run a repeatable behavioral test in Bash with pipefail. "
                       "Assert the expected result and exit nonzero on mismatch. Use the same command after edits.")
+RERUN = {"type": "function", "function": {
+    "name": "rerun_check",
+    "description": "Explicitly run the last failed check command again using its ID. Only for safe repeatable tests.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "integer"}},
+                   "required": ["id"], "additionalProperties": False}}}
 SERVICE = {"type": "function", "function": {
     "name": "start_service",
     "description": ("Launch a requested foreground service in its own session with stdio discarded. "
@@ -39,16 +45,21 @@ else:
 
 
 class Actions:
-    def __init__(self, *, verify=False, edit=False, services=False):
+    def __init__(self, *, verify=False, edit=False, services=False, callers=False):
         self.tools = [SHELL]
         self.guidance = ""
         self.last_check = None
         self.last_code = None
+        self.check_id = 0
+        if callers:
+            self.tools.append(references.TOOL)
+            self.guidance += ("\nUse callers to find where a changed API is used. Inspect a real caller "
+                              "and check its observable behavior. Matches are only leads.")
         if verify:
-            self.tools.append(CHECK)
+            self.tools.extend((CHECK, RERUN))
             self.guidance += (
                 "\nFor a bug, reproduce it through a real caller with check before editing. "
-                "Confirm it fails for the expected reason. Rerun the same check after editing. "
+                "Confirm it fails for the expected reason. After editing use rerun_check with the failed check ID if safe. "
                 "For new behavior, exercise the public entry point. Test a neighboring case that must still work. "
                 "If testing is blocked, report the gap.")
         if edit:
@@ -62,6 +73,13 @@ class Actions:
     def command(self, name, args):
         if not isinstance(args, dict) or not any(t["function"]["name"] == name for t in self.tools):
             raise ValueError("use an available tool with an object of arguments")
+        if name == "callers":
+            return references.command(args)
+        if name == "rerun_check":
+            if (not self.last_code or set(args) != {"id"} or type(args["id"]) is not int
+                    or args["id"] != self.check_id):
+                raise ValueError("use the current failed check ID or provide a new check")
+            return self.last_check
         if name == "edit":
             return exact.command(args)
         if name == "start_service":
@@ -81,8 +99,11 @@ class Actions:
         return cmd
 
     def observe(self, command, code, output):
-        """Compare only adjacent explicit checks. Never rerun a submitted script automatically."""
+        """Compare successive explicit checks, even with other tools in between."""
         if self.last_check == command:
             output += f"\nSame check command. Previous exit {self.last_code}, current exit {code}."
+        self.check_id += 1
         self.last_check, self.last_code = command, code
+        if code:
+            output += f"\nFailed check ID {self.check_id}. If repeatable, use rerun_check after fixing."
         return output

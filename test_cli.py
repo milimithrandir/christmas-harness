@@ -17,6 +17,11 @@ from test_christmas import response
 
 
 class PackagedCLI(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+
     def play(self, replies, flags=()):
         requests = []
 
@@ -35,9 +40,6 @@ class PackagedCLI(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(result)
 
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
         app = self.root / "agent.pyz"
         build(app)
         (self.root / "value").write_text("wrong")
@@ -73,6 +75,20 @@ class PackagedCLI(unittest.TestCase):
         self.assertIn("+ 'right'", requests[2]["messages"][-1]["content"])
         self.assertIn("Previous exit 1, current exit 0", requests[3]["messages"][-1]["content"])
         self.assertEqual((self.root / "value").read_bytes(), b"right")
+
+    def test_find_caller_then_replay_failed_check_across_edit(self):
+        (self.root / "library.py").write_text("def adjust(n): return n - 1\n")
+        (self.root / "client.py").write_text(
+            "from library import adjust\nassert adjust(3) == 4\n")
+        requests = self.play([call("callers", symbol="adjust"),
+                              call("check", command="python3 -B client.py | tail -1"),
+                              call("edit", path="library.py", old="n - 1", new="n + 1"),
+                              call("rerun_check", id=1), response(text="verified")],
+                             ["--callers", "--verify", "--edit"])
+        outputs = [req["messages"][-1]["content"] for req in requests[1:]]
+        self.assertIn("client.py", outputs[0])
+        self.assertIn("Failed check ID 1", outputs[1])
+        self.assertIn("Previous exit 1, current exit 0", outputs[3])
 
     def test_service_after_agent_exit(self):
         source = """import socket

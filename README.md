@@ -10,7 +10,7 @@ A headless coding agent that uses Bash by default. It runs in a disposable Linux
 
 These are **private experiments** against 25 published harnesses. The two panels use different task sets. [See the runs and scoring method →](docs/results.md)
 
-**Latest run** · Three workers finished eight tasks in 67½ minutes for $0.56. Three passed. All five failures submitted patches before the turn limit.
+**DeepSWE replication** · Three workers finished eight tasks in 67½ minutes for $0.56. Three passed. All five failures submitted patches before the turn limit.
 
 **Next target** · 18/24 solves within $2.50 at reference prices. The eight-task baseline solved 12/24 for $2.05.
 
@@ -22,11 +22,12 @@ These are **private experiments** against 25 published harnesses. The two panels
 
 | Flag | What the agent gets |
 |---|---|
-| `--verify` | Run a behavioral check and compare its exit status after edits |
-| `--edit` | Replace exact text and see the changed excerpt |
+| `--callers` | Find likely client code and tests that call a named function |
+| `--verify` | Reproduce a failure and request an exact rerun by ID |
+| `--edit` | See ambiguous match lines or a numbered preview after an edit |
 | `--services` | Start a requested service that outlives its launch command |
 
-These switches are independent. The [sandbox requirements](docs/usage.md#development-version) apply to all three. The submitted v0.3.0 build is unchanged.
+These switches are independent. The [sandbox requirements](docs/usage.md#development-version) apply to all four. The submitted v0.3.0 build is unchanged.
 
 ## Build
 

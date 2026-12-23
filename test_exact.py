@@ -61,15 +61,57 @@ class ExactTest(unittest.TestCase):
 
     def test_multiple_matches(self):
         self.file.write_bytes(b"ab ab abc")
-        self.rejected("multiple", old="ab")
+        self.rejected("multiple matches on lines 1 and 1", old="ab")
         code, output = self.edit(old="ab", new="", all=True)
         self.assertEqual(code, 0, output)
         self.assertIn("Replaced 3", output)
+        self.assertIn("1 |   c", output)
         self.assertEqual(self.file.read_bytes(), b"  c")
         for text in (b"ababa", b"aba ababa"):
             self.file.write_bytes(text)
             self.rejected("overlapping", old="aba", all=True)
         self.rejected("no exact match", old="ABC")
+
+    def test_match_locations(self):
+        self.file.write_bytes(b"one\r\ntwo\r\n\r\ntwo\ntwo")
+        self.rejected("multiple matches on lines 2 and 4")
+        self.file.write_bytes(b"one\nx\nx\nx\n")
+        self.rejected("overlapping matches on lines 2 and 3", old="x\nx", all=True)
+
+    def test_context_uses_first_change_and_updated_lines(self):
+        self.file.write_bytes(b"hidden\nsame\r\nleft two right\nlast two\nhidden")
+        code, output = self.edit(old="same\r\nleft two", new="same\r\nleft three\nfour")
+        self.assertEqual(code, 0, output)
+        self.assertIn("first change on line 3", output)
+        self.assertIn("2 | same\n     3 | left three\n     4 | four right", output)
+        self.assertNotIn("hidden", output)
+        self.assertNotIn("last", output)
+        code, output = self.edit(old="h", new="H", all=True)
+        self.assertEqual(code, 0, output)
+        self.assertIn("1 | Hidden\n     2 | same", output)
+        self.assertNotIn("3 |", output)
+
+    def test_context_clips_escaped_lines_around_edit(self):
+        prefix = "\x1b" * 100000
+        self.file.write_bytes(("é\t\u202e\n" + prefix + "two" + "💡" * 100000).encode())
+        code, output = self.edit(new="好")
+        self.assertEqual(code, 0, output)
+        self.assertIn(r"1 | é\t\u202e", output)
+        self.assertIn(r"\x1b好💡", output)
+        self.assertNotIn("\x1b", output)
+        self.assertLess(len(output), 300)
+        self.assertEqual(self.file.read_bytes(), ("é\t\u202e\n" + prefix + "好" + "💡" * 100000).encode())
+
+    def test_context_after_deletion(self):
+        code, output = self.edit(new="")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.file.read_bytes(), b"one\n")
+        self.assertIn("1 | one", output)
+        self.assertNotIn("2 |", output)
+        code, output = self.edit(old="one\n", new="")
+        self.assertEqual(code, 0, output)
+        self.assertIn("(empty file)", output)
+        self.assertEqual(self.file.read_bytes(), b"")
 
     def test_links_and_non_files(self):
         (self.root / "link").symlink_to(self.file)

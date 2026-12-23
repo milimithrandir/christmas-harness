@@ -43,6 +43,45 @@ limit = 1 << 20
 def fail(reason):
     sys.exit("edit: " + reason)
 
+def visible(chars, width):
+    parts = []
+    for c in chars:
+        part = c if c.isprintable() else ascii(c)[1:-1]
+        width -= len(part)
+        if width < 0:
+            break
+        parts.append(part)
+    return parts
+
+def context(text, change, number):
+    if not text:
+        print("(empty file)")
+        return
+    # Walk only the neighboring lines, even in a file full of newlines.
+    start = text.rfind("\n", 0, change) + 1
+    last = number + 1
+    if start:
+        start = text.rfind("\n", 0, start - 1) + 1
+        number -= 1
+    sys.stdout.reconfigure(errors="backslashreplace")
+    while start < len(text) and number <= last:
+        stop = text.find("\n", start)
+        if stop < 0:
+            stop = len(text)
+        end = stop
+        if stop < len(text) and text.endswith("\r", start, stop):
+            end -= 1
+        parts = visible(text[start:min(end, start + 100)], 100)
+        left = start
+        # Recenter a clipped line if the change is near or beyond the cutoff.
+        if start + len(parts) < end and start + len(parts) - 10 <= change <= end:
+            before = visible(reversed(text[max(start, change - 40):change]), 40)
+            left = change - len(before)
+            parts = visible(text[left:min(end, left + 100)], 100)
+        print("%6d |" % number, ("..." if left > start else "") + "".join(parts)
+              + ("..." if left + len(parts) < end else ""))
+        start, number = stop + 1, number + 1
+
 def edit():
     *dirs, name = path.split("/")
     for part in dirs:
@@ -66,15 +105,18 @@ def edit():
         fail("no exact match. Re-read the file and copy whitespace exactly")
     count, pos = 1, first
     while (nxt := text.find(old, pos + 1)) >= 0:
-        if nxt < pos + len(old):
-            fail("overlapping matches. Include more context")
-        if not many:
-            fail("multiple matches. Include more context or use all=true")
+        overlap = nxt < pos + len(old)
+        if overlap or not many:
+            lines = (text.count("\n", 0, pos) + 1, text.count("\n", 0, nxt) + 1)
+            if overlap:
+                fail("overlapping matches on lines %d and %d. Include more context" % lines)
+            fail("multiple matches on lines %d and %d. Include more context or use all=true" % lines)
         count += 1
         pos = nxt
     if len(data) + count * (len(new.encode()) - len(old.encode())) > limit:
         fail("result exceeds 1 MiB")
-    result = text.replace(old, new).encode()
+    updated = text.replace(old, new)
+    result = updated.encode()
     tmp = ".edit-" + os.urandom(12).hex()
     fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
@@ -89,12 +131,15 @@ def edit():
     except BaseException:
         os.unlink(tmp)
         raise
-    common = len(os.path.commonprefix((old, new)))
+    common = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b),
+                  min(len(old), len(new)))
     start = max(0, common - 40)
-    print("Replaced %d occurrence(s), first change on line %d" % (count, text.count("\n", 0, first + common) + 1))
+    line = text.count("\n", 0, first + common) + 1
+    print("Replaced %d occurrence(s), first change on line %d" % (count, line))
     for sign, value in (("-", old), ("+", new)):
         print(sign, ("..." if start else "") + ascii(value[start:start+160])
               + ("..." if len(value) > start + 160 else ""))
+    context(updated, first + common, line)
 
 try:
     edit()

@@ -36,7 +36,7 @@ class TraceTests(unittest.TestCase):
         data = self.save()
         self.assertEqual(data["schema_version"], "ATIF-v1.8")
         self.assertEqual(data["agent"], {
-            "name": "christmas", "version": "0.4.0.dev1", "model_name": "example/model",
+            "name": "christmas", "version": "0.4.0.dev2", "model_name": "example/model",
         })
         user, action, reply = data["steps"]
         self.assertEqual(user, {"step_id": 1, "source": "user", "message": "Read café.txt"})
