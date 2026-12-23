@@ -77,7 +77,7 @@ class Trace:
         document = {
             "schema_version": "ATIF-v1.8",
             "session_id": self._session_id,
-            "agent": {"name": "christmas", "version": "0.3.1.dev1", "model_name": self._model},
+            "agent": {"name": "christmas", "version": "0.4.0.dev1", "model_name": self._model},
             "steps": self._steps,
             "final_metrics": self._final_metrics(),
         }

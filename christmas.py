@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -15,70 +14,14 @@ import time
 from urllib import error, parse, request
 import uuid
 
+from actions import Actions, SHELL
+
 PROMPT = """You are a coding agent in a disposable workspace. Solve the user's task by using the shell.
 Inspect the relevant files first. Each command runs in a fresh bash process in the starting directory.
 Make the smallest correct change. Verify it by running a relevant check and inspecting the result.
 When done, briefly report the change, evidence, and any uncertainty. Do not just describe proposed commands.
 Never look up task solutions, reference patches or hidden tests. Do not change the grader or use another model."""
-TOOLS = [{"type": "function", "function": {
-    "name": "shell",
-    "description": "Run a bash command in the workspace. Returns exit status and combined output.",
-    "parameters": {"type": "object", "properties": {"command": {"type": "string"}},
-                   "required": ["command"], "additionalProperties": False}
-}}]
-
-
-WRITE = {"type": "function", "function": {
-    "name": "write_file",
-    "description": "Save a complete text file. Adds a missing final newline.",
-    "parameters": {"type": "object", "properties": {
-        "path": {"type": "string"}, "content": {"type": "string"}},
-        "required": ["path", "content"], "additionalProperties": False}
-}}
-DIRECT = """Solve the task in the workspace with tools. Follow these steps:
-1. Read the actual input file with shell: cat filename
-2. Use write_file to save the complete correct text to disk. End each line with a newline.
-3. Check the saved result using shell. Then reply briefly with the result.
-Never access hidden tests, graders, answer keys, external fixes or other models."""
-CANDIDATE = """Solve the requested task in the current workspace. Use the shell to make real changes.
-Each command starts in the same directory. Check installed tools and the actual inputs early.
-Get a small working version on disk first. Measure it against the requirements, then improve it.
-Prefer experiments over long speculation. When stuck, test a different hypothesis. Keep the best working result.
-Use a relevant, executable check with finish. Test actual behavior and edge cases, not just file existence.
-If a check fails, diagnose it and retry. If completion is impossible, report the specific blocker honestly.
-Do not access hidden tests, graders, reference answers, external fixes or other models."""
-FINISH = {"type": "function", "function": {
-    "name": "finish",
-    "description": ("Run a final independent Bash check of the saved work. A zero exit code ends the run. "
-                    "Use real assertions. On failure you receive the output and can continue. Call alone."),
-    "parameters": {"type": "object", "properties": {
-        "command": {"type": "string", "description": "Check the actual result. Exit nonzero on any mismatch."},
-        "summary": {"type": "string", "description": "Brief description of the change and any limitations."}},
-        "required": ["command", "summary"], "additionalProperties": False}
-}}
-MODES = {"baseline": PROMPT, "focused": DIRECT, "adaptive": PROMPT, "candidate": CANDIDATE,
-         "recovery": PROMPT}
-
-
-def command_for(name, args, mode):
-    if mode == "candidate" and name == "finish" and set(args) == {"command", "summary"}:
-        if not isinstance(args["summary"], str) or not args["summary"].strip():
-            raise ValueError("missing summary")
-        check = command_for("shell", {"command": args["command"]}, mode)
-        return "set -eo pipefail\n" + check
-    if name == "shell" and set(args) == {"command"}:
-        command = args["command"]
-        if isinstance(command, str) and command.strip() and "\x00" not in command:
-            return command
-    if mode == "focused" and name == "write_file" and set(args) == {"path", "content"}:
-        path, text = args["path"], args["content"]
-        if (isinstance(path, str) and path and not Path(path).is_absolute()
-                and ".." not in Path(path).parts and isinstance(text, str)
-                and "\x00" not in path + text and len(text.encode()) < 95000):
-            if text and not text.endswith("\n"):
-                text += "\n"
-            return "printf '%s' " + shlex.quote(text) + " > " + shlex.quote("./" + path)
-    raise ValueError("invalid tool arguments")
+TOOLS = [SHELL]
 
 
 def clip(text, size):
@@ -201,38 +144,6 @@ def compact(messages, capacity):
     return current
 
 
-def snapshot(root):
-    """Bounded top-level metadata only. Never read or follow model-created files."""
-    if callable(root):
-        return root()
-    entries = {}
-    with os.scandir(root) as files:
-        for i, entry in enumerate(files):
-            if i >= 256:
-                return None
-            if entry.name.startswith(".") or not entry.is_file(follow_symlinks=False):
-                continue
-            try:
-                meta = entry.stat(follow_symlinks=False)
-            except FileNotFoundError:
-                continue
-            entries[entry.name] = (meta.st_size, meta.st_mtime_ns, meta.st_ino)
-    return entries
-
-
-def changes(before, after):
-    if before is None or after is None:
-        return ""
-    events = []
-    for path in sorted(before.keys() | after.keys()):
-        if before.get(path) == after.get(path):
-            continue
-        label = "updated" if path in before else "created"
-        detail = f"{label} ({after[path][0]} bytes)" if path in after else "removed"
-        events.append(f"{json.dumps(path)} {detail}")
-    return clip(", ".join(events), 600) if events else "no top-level file changes"
-
-
 # Run inside the target sandbox only. Keep paths and probe output out of model
 # messages and traces. A tree ID survives a clean status after a real commit.
 RECOVERY_PROBE = r"""set -eo pipefail
@@ -280,53 +191,46 @@ def recovery_probe(execute, left):
     return None
 
 
-class AgentDeadline(TimeoutError):
-    """The local time limit elapsed between actions, with no request outstanding."""
-
-
 def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
-        context=32768, reply=2048, effort=None, mode="adaptive", workspace=None, checkpoint=None, require_commit=False):
+        context=32768, reply=2048, effort=None, mode="recovery", checkpoint=None,
+        require_commit=False, verify=False, edit=False, services=False):
+    if mode != "recovery":
+        raise ValueError("only recovery mode is supported")
     if not task.strip() or turns < 1 or seconds <= 0 or reply < 1 or context <= reply + 512:
         raise ValueError("invalid task, limits or context window")
-    candidate = mode == "candidate"
-    adaptive = mode == "adaptive"
-    recovery = mode == "recovery"
-    if adaptive:
-        mode = "baseline"
-    prompt = MODES[mode]
-    guard = mode == "focused" or candidate
-    watch = workspace is not None and mode == "focused"
-    initial = snapshot(workspace) if adaptive and workspace is not None else None
-    modified = False
+    actions = Actions(verify=verify, edit=edit, services=services)
+    prompt = PROMPT + actions.guidance
+    initial = None
     history = [{"role": "system", "content": prompt},
                {"role": "user", "content": task}]
     deadline = time.monotonic() + seconds
-    totals = {"turns": 0, "calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "nudges": 0}
-    if recovery:
-        totals["probes"] = 0
+    totals = {"turns": 0, "calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "nudges": 0, "probes": 0}
     last_code = None
     previous = None
     repeats = 0
     failures = 0
+    service_started = False
     truncated = False
-    def remaining():
-        left = deadline - time.monotonic()
-        if left <= 0:
-            raise AgentDeadline("agent time limit")
-        return left
+
+    def time_limit():
+        return dict(totals, status="time_limit", last_exit=last_code, answer="")
+
+    def record(text, records, usage):
+        trace.step(text, records, usage)
+        if checkpoint is not None:
+            trace.save(checkpoint)
 
     for _ in range(turns):
-        body = {"model": model, "tools": TOOLS + ([WRITE] if mode == "focused" else []), "max_tokens": reply,
+        body = {"model": model, "tools": actions.tools, "max_tokens": reply,
                 "messages": compact(history, (context - reply - 512) * 2)}
-        if candidate:
-            body["tools"] = TOOLS + [FINISH]
-        if mode == "focused":
-            body["parallel_tool_calls"] = False
         if effort:
             body["reasoning_effort"] = effort
-        response = complete(body, remaining())
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return time_limit()
+        response = complete(body, left)
         choice = response["choices"][0]
-        recovery_length = recovery and choice.get("finish_reason") == "length"
+        recovery_length = choice.get("finish_reason") == "length"
         msg = None if recovery_length else choice["message"]
         usage = response.get("usage") or {}
         totals["turns"] += 1
@@ -334,11 +238,10 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
         for field in ("prompt_tokens", "completion_tokens"):
             totals[field] += usage.get(field) or 0
         if time.monotonic() >= deadline:
-            return dict(totals, status="time_limit", last_exit=last_code, answer="")
+            record("[Deadline reached before execution]", [], usage)
+            return time_limit()
         if recovery_length:
-            trace.step("[Reply truncated before execution]", [], usage)
-            if checkpoint is not None:
-                trace.save(checkpoint)
+            record("[Reply truncated before execution]", [], usage)
             if truncated or not turns_left:
                 return dict(totals, status="truncated", last_exit=last_code, answer="")
             truncated = True
@@ -347,16 +250,6 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
             continue
         content = msg.get("content") or ""
         calls = msg.get("tool_calls") or []
-        if choice.get("finish_reason") == "length":
-            if candidate and not truncated and totals["turns"] < turns:
-                truncated = True
-                notice = "Response truncated. No action was executed. Take a small concrete step now."
-                trace.step("[Reply truncated before execution]", [], usage)
-                if checkpoint:
-                    trace.save(checkpoint)
-                history.append({"role": "user", "content": notice})
-                continue
-            raise RuntimeError("model reply truncated; increase reply budget")
         assistant = {"role": "assistant", "content": content}
         # Round-trip provider state in memory only. Do not copy it into public traces.
         for field in ("reasoning_details", "reasoning_content", "reasoning"):
@@ -367,7 +260,6 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
             assistant["tool_calls"] = calls
         history.append(assistant)
         records = []
-        verified = None
         for call in calls:
             call_id = call.get("id") or "call_" + uuid.uuid4().hex[:16]
             call["id"] = call_id
@@ -377,61 +269,42 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                 raw = fn.get("arguments", "{}")
                 parsed = json.loads(raw) if isinstance(raw, str) else raw
                 if not isinstance(parsed, dict):
-                    raise ValueError
+                    raise ValueError("tool arguments must be a JSON object")
+                command = actions.command(fn.get("name"), parsed)
                 args = parsed
-                if fn.get("name") == "finish" and len(calls) != 1:
-                    raise ValueError("finish must run alone")
-                command = command_for(fn.get("name"), args, mode)
-            except (ValueError, TypeError):
-                last_code, result = 2, "Invalid call. Use shell with a nonempty string argument named command."
-                if candidate and fn.get("name") == "finish":
-                    result = "Call finish alone with two nonempty strings: command and summary."
-                if mode == "focused" and fn.get("name") == "write_file":
-                    result = "Invalid write_file. Supply path (relative) and content (complete text) as strings."
+            except (ValueError, TypeError) as error:
+                # Tool arguments can contain invalid Unicode or non-finite numbers.
+                # Keep the error, never a payload that can break ATIF or the next request.
+                fn["arguments"] = "{}"
+                message = str(error) if type(error) is ValueError else "use valid JSON tool arguments"
+                last_code, result = 2, "Invalid call. " + message
             else:
-                before = snapshot(workspace) if watch else None
-                if recovery and not totals["probes"] and not totals["nudges"] and turns_left >= 3:
-                    initial = recovery_probe(execute, remaining())
+                left = deadline - time.monotonic()
+                if left > 0 and not totals["probes"] and not totals["nudges"] and turns_left >= 3:
+                    initial = recovery_probe(execute, left)
                     totals["probes"] += 1
-                last_code, result = execute(command, remaining())
-                if recovery:
-                    repeats = repeats + 1 if previous == (command, last_code) else 1
-                if candidate and fn.get("name") == "finish":
-                    if last_code == 0:
-                        verified = args["summary"]
-                    else:
-                        result += "\nCheck failed. Inspect the mismatch and repair the saved work before finishing."
-                if watch:
-                    after = snapshot(workspace)
-                    delta = changes(before, after)
-                    if delta:
-                        modified |= before != after
-                        result += f"\nWorkspace: {delta}."
-                        if not modified:
-                            result += "\nUse the data above. Write the requested file with write_file. Task: " + clip(task, 1000)
-                        elif before != after:
-                            result += "\nCheck the saved result with shell."
-                if guard and last_code and previous == (command, last_code):
-                    result += "\nRepeated failure. Inspect the cause and try a different approach."
+                    left = deadline - time.monotonic()
+                if left <= 0:
+                    record("[Deadline reached during tool batch]", records, usage)
+                    return time_limit()
+                last_code, result = execute(command, left)
+                if fn.get("name") == "start_service" and last_code == 0:
+                    service_started = True
+                if fn.get("name") == "check":
+                    result = actions.observe(command, last_code, result)
+                repeats = repeats + 1 if previous == (command, last_code) else 1
                 previous = (command, last_code)
             failures = failures + 1 if last_code else 0
-            if candidate and verified is None:
-                if 0 < turns_left <= 4 or 0 < deadline - time.monotonic() < 60:
-                    result += f"\nRemaining: {turns_left} model turns and about {max(0,int(deadline-time.monotonic()))}s. Save and check the best result now."
-                elif failures == 3:
-                    result += "\nSeveral commands failed. Inspect the environment and change approach."
             output = f"exit={last_code}\n{result}"
             records.append(dict(id=call_id, name=fn.get("name") or "invalid", arguments=args, output=output))
             history.append({"role": "tool", "tool_call_id": call_id, "content": output})
             totals["calls"] += 1
         if not content and not records:
             raise RuntimeError("empty assistant turn")
-        trace.step(content, records, usage)
-        if checkpoint:
-            trace.save(checkpoint)
-        if verified is not None:
-            return dict(totals, status="finished", last_exit=0, answer=verified, check_passed=True)
-        if recovery and not totals["nudges"] and turns_left >= 2:
+        record(content, records, usage)
+        if time.monotonic() >= deadline:
+            return time_limit()
+        if not totals["nudges"] and turns_left >= 2:
             feedback = None
             if failures >= 2 or (not calls and last_code not in (0, None)):
                 feedback = ("The last shell command failed. Inspect its output and exit semantics. "
@@ -449,48 +322,24 @@ def run(task, model, complete, execute, trace, *, turns=30, seconds=600,
                         and current.split()[1] == initial.split()[1] and current != initial):
                     feedback = ("The Git tree at HEAD is unchanged, but local files changed. "
                                 "Inspect git status and commit the intended changes as requested.")
-                elif current == initial:
+                elif current == initial and not service_started:
                     feedback = ("No saved change detected. Inspect the actual files or git diff. "
                                 "If a change is needed, apply it now and run a focused check.")
+            if not calls and actions.last_code:
+                note = "Your last explicit check failed. Rerun it after the fix or explain the unresolved failure."
+                feedback = f"{feedback} {note}" if feedback else note
             if feedback:
                 history.append({"role": "user", "content": feedback + " If blocked, explain why."})
                 totals["nudges"] += 1
                 continue
-        if candidate and not calls:
-            if not totals["nudges"] and totals["turns"] < turns:
-                history.append({"role": "user", "content":
-                    "Use finish with an executable check of the saved work. If blocked, explain the blocker."})
-                totals["nudges"] += 1
-                continue
-            return dict(totals, status="unverified", last_exit=last_code, answer=content, check_passed=False)
-        if adaptive and mode == "baseline" and (not calls or failures >= 2) and turns - totals["turns"] >= 2:
-            current = snapshot(workspace) if initial is not None else None
-            if last_code != 0 or (current is not None and current == initial):
-                # Discard the failed strategy, retain the actual filesystem and the shared budget.
-                mode = "focused"
-                guard = True
-                watch = workspace is not None
-                history = [{"role": "system", "content": DIRECT}, {"role": "user", "content": task}]
-                totals["nudges"] += 1
-                continue
         if not calls:
-            needs_check = last_code != 0 or totals["calls"] < 2 or (watch and not modified)
-            if guard and needs_check and not totals["nudges"] and totals["turns"] < turns:
-                if watch:
-                    feedback = "Check your work. " if modified else "No top-level file change observed. "
-                    history.append({"role": "user", "content": feedback + "Finish this request using the shell: " + task})
-                else:
-                    history.append({"role": "user", "content":
-                        "Confirm the requested artifact exists on disk. Use a shell call to check it, correct any failure, and verify before finishing."})
-                totals["nudges"] += 1
-                continue
             return dict(totals, status="finished", last_exit=last_code, answer=content)
     return dict(totals, status="turn_limit", last_exit=last_code, answer="")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--version", action="version", version="christmas 0.3.1.dev1")
+    parser.add_argument("--version", action="version", version="christmas 0.4.0.dev1")
     parser.add_argument("task", help="task text, or - to read from stdin")
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", required=True)
@@ -504,6 +353,9 @@ def main():
     parser.add_argument("--mode", choices=("recovery",), default="recovery")
     parser.add_argument("--require-commit", action="store_true",
                         help="Enable the recovery reminder for uncommitted repository changes.")
+    parser.add_argument("--verify", action="store_true", help="Offer repeatable behavioral checks with pipefail.")
+    parser.add_argument("--edit", action="store_true", help="Offer exact replacements with changed text feedback.")
+    parser.add_argument("--services", action="store_true", help="Allow persistent services until sandbox teardown.")
     parser.add_argument("--isolated", required=True, action="store_true",
                         help="confirm this is a disposable sandbox; this program executes arbitrary shell commands")
     args = parser.parse_args()
@@ -515,7 +367,8 @@ def main():
                  lambda cmd, left: shell(cmd, Path.cwd(), min(args.command_seconds, left)),
                  Trace(args.model, args.task), turns=args.turns, seconds=args.seconds,
                  context=args.context, reply=args.reply, effort=args.effort,
-                 mode=args.mode, require_commit=args.require_commit, workspace=Path.cwd(), checkpoint=args.trace)
+                 mode=args.mode, require_commit=args.require_commit, checkpoint=args.trace,
+                 verify=args.verify, edit=args.edit, services=args.services)
     print(json.dumps(result))
     return 0 if result["status"] == "finished" else 2
 

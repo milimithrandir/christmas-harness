@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from atif import Trace
-from christmas import changes, command_for, compact, endpoint, run, shell, snapshot
+from christmas import compact, endpoint, run, shell
 
 
 def response(command=None, text="", *, raw=None, finish="stop"):
@@ -69,7 +69,7 @@ class AgentTest(unittest.TestCase):
 
     def test_one_recovery(self):
         stream = iter([response(text="done"), response(text="actually stuck")])
-        result = run("demo", "test", lambda *_: next(stream), lambda *_: self.fail(), self.trace, mode="focused")
+        result = run("demo", "test", lambda *_: next(stream), lambda *_: self.fail(), self.trace, mode="recovery", turns=4)
         self.assertEqual(result["nudges"], 1)
         self.assertEqual(result["turns"], 2)
 
@@ -79,9 +79,10 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(result["status"], "turn_limit")
 
     def test_no_truncated_execution(self):
-        with self.assertRaises(RuntimeError):
-            run("demo", "test", lambda *_: response("bad", finish="length"),
-                lambda *_: self.fail(), self.trace)
+        result = run("demo", "test", lambda *_: response("bad", finish="length"),
+                     lambda *_: self.fail(), self.trace)
+        self.assertEqual(result["status"], "truncated")
+        self.assertEqual(result["turns"], 2)
 
     def test_shell_timeout_and_output(self):
         self.assertEqual(shell("sleep 1", self.root, .05)[0], 124)
@@ -93,26 +94,6 @@ class AgentTest(unittest.TestCase):
     def test_key_not_in_child(self):
         with patch.dict(os.environ, {"CHRISTMAS_API_KEY": "dummy"}):
             self.assertEqual(shell('printf %s "$CHRISTMAS_API_KEY"', self.root, 1), (0, ""))
-
-    def test_metadata_ignores_symlinks(self):
-        before = snapshot(self.root)
-        (self.root / "link").symlink_to(self.root / "missing")
-        (self.root / "out").touch()
-        self.assertEqual(changes(before, snapshot(self.root)), '"out" created (0 bytes)')
-
-    def test_write_quoting(self):
-        args = {"path": "a ' $(touch other)", "content": "$(touch nope)\n'hello'"}
-        command = command_for("write_file", args, "focused")
-        self.assertEqual(shell(command, self.root, 2), (0, ""))
-        self.assertEqual(list(self.root.iterdir()), [self.root / args["path"]])
-        self.assertEqual((self.root / args["path"]).read_text(), args["content"] + "\n")
-
-    def test_invalid_calls(self):
-        for path in ("/tmp/foo", "a/../etc", "", 0):
-            with self.assertRaises(ValueError):
-                command_for("write_file", dict(path=path, content="x"), "focused")
-        with self.assertRaises(ValueError):
-            command_for("shell", dict(command="hi", other="extra"), "baseline")
 
     def test_compaction_retains_complete_pairs(self):
         msgs = [{"role": role, "content": "ok"} for role in ["system", "user"]]

@@ -1,6 +1,6 @@
 # christmas
 
-A headless coding agent with one tool, Bash. It runs in a disposable Linux sandbox and records each step in an ATIF trace.
+A headless coding agent that uses Bash by default. It runs in a disposable Linux sandbox and records each step in an ATIF trace.
 
 **Goal — Take sole #1 on the [Hugging Face Harness Leaderboard](https://huggingface.co/spaces/harness-hub/harness-leaderboard) by December 31, 2026.** Solve more tasks across models while keeping inference costs low.
 
@@ -17,6 +17,16 @@ These are **private experiments** against 25 published harnesses. The two panels
 [![Project log with Astra token usage, elapsed hours, completed DeepSWE iterations and costs](docs/activity.svg)](docs/activity.md)
 
 [Usage breakdown and experiment log →](docs/activity.md)
+
+## Development build
+
+| Flag | What the agent gets |
+|---|---|
+| `--verify` | Run a behavioral check and compare its exit status after edits |
+| `--edit` | Replace exact text and see the changed excerpt |
+| `--services` | Start a requested service that outlives its launch command |
+
+These switches are independent. The [sandbox requirements](docs/usage.md#development-version) apply to all three. The submitted v0.3.0 build is unchanged.
 
 ## Build
 

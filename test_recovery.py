@@ -1,4 +1,5 @@
 """Offline recovery policy tests. Scripted replies, disposable files, no endpoint."""
+import json
 import shutil
 import tempfile
 import unittest
@@ -33,9 +34,8 @@ class RecoveryTest(unittest.TestCase):
                 return execute(command, left)
             return shell(command, self.root, left)
 
-        with patch("christmas.snapshot", side_effect=AssertionError("host snapshot")):
-            return run("Repair the package", "test", complete, sandbox, Trace("test", "repair"),
-                       mode="recovery", turns=turns, **options)
+        return run("Repair the package", "test", complete, sandbox, Trace("test", "repair"),
+                   mode="recovery", turns=turns, **options)
 
     def test_preview_rescued_without_workspace(self):
         preview = response("cat src/pkg/value")
@@ -59,15 +59,12 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual(body["tools"], TOOLS)
             self.assertEqual(body["messages"][0]["content"], PROMPT)
 
-    def test_nested_edits_finish_immediately_with_or_without_workspace(self):
-        for i, workspace in enumerate((None, self.root, lambda: self.fail("host callback"))):
-            with self.subTest(workspace=workspace):
-                result = self.play([response(f"echo value{i} > src/pkg/value && echo ok > src/pkg/other"),
-                                    response("grep -qx ok src/pkg/other"), response(text="done")],
-                                   workspace=workspace)
-                self.assertEqual((result["turns"], result["nudges"], result["probes"]), (3, 0, 2))
-                self.assertEqual(self.commands.count(RECOVERY_PROBE), 2)
-                self.assertEqual((self.root / "src/pkg/value").read_text(), f"value{i}\n")
+    def test_nested_edits_finish_immediately(self):
+        result = self.play([response("echo value > src/pkg/value && echo ok > src/pkg/other"),
+                            response("grep -qx ok src/pkg/other"), response(text="done")])
+        self.assertEqual((result["turns"], result["nudges"], result["probes"]), (3, 0, 2))
+        self.assertEqual(self.commands.count(RECOVERY_PROBE), 2)
+        self.assertEqual((self.root / "src/pkg/value").read_text(), "value\n")
 
     @unittest.skipUnless(shutil.which("git"), "requires local Git")
     def test_git_status_and_tree_change_independently(self):
@@ -166,6 +163,32 @@ git() {
                                 response(text="fixed")], turns=4, seconds=30, execute=execute)
         self.assertEqual(limits, [2, 29, 2, 27])
         self.assertEqual(result["turns"], 4)
+
+    def test_deadline_during_batch_saves_completed_calls(self):
+        clock = [0]
+        batch = response("first")
+        batch["choices"][0]["message"]["tool_calls"].extend(
+            response("never")["choices"][0]["message"]["tool_calls"])
+        path = self.root / "trace.json"
+
+        def execute(cmd, left):
+            clock[0] += 10
+            return 0, "ok"
+
+        with patch("christmas.time.monotonic", side_effect=lambda: clock[0]):
+            result = self.play([batch], turns=2, seconds=5, execute=execute, checkpoint=path)
+        self.assertEqual(self.commands, ["first"])
+        self.assertEqual((result["status"], result["calls"]), ("time_limit", 1))
+        saved = json.loads(path.read_text())
+        self.assertEqual(saved["final_metrics"]["total_completion_tokens"], 7)
+        self.assertNotIn("never", str(saved))
+
+    def test_service_no_edit_reminder(self):
+        launch = response(raw='{"argv":["example"]}')
+        launch["choices"][0]["message"]["tool_calls"][0]["function"]["name"] = "start_service"
+        result = self.play([launch, response("client"), response(text="running")],
+                           services=True, execute=lambda cmd, _: (0, "files " + "a" * 64))
+        self.assertEqual(result["nudges"], 0)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ def build(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).parent
     with ZipFile(path, "w") as archive:
-        for name in ("atif.py", "christmas.py"):
+        for name in ("actions.py", "atif.py", "christmas.py", "exact.py"):
             archive.writestr(ZipInfo(name), (root / name).read_bytes())
         archive.writestr(ZipInfo("__main__.py"), "from christmas import main\nraise SystemExit(main())\n")
     return sha256(path.read_bytes()).hexdigest()
