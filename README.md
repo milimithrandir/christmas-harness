@@ -12,6 +12,10 @@ These are **private experiments** against 25 published harnesses. The two panels
 
 **Next target** · 18/24 solves within $2.50 at reference prices. The eight-task baseline solved 12/24 for $2.05.
 
+[![Project log with Astra token usage, elapsed hours, completed DeepSWE iterations and costs](docs/activity.svg)](docs/activity.md)
+
+[Usage breakdown and experiment log →](docs/activity.md)
+
 ## Build
 
 Python 3.10+ · Bash · Git
